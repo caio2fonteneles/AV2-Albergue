@@ -1,0 +1,352 @@
+
+<?php
+
+header("Content-Type: application/json; charset=UTF-8");
+
+$host = "localhost";
+$banco = "albergue";
+$usuario = "root";
+$senha = "";
+
+try {
+
+    // CONEXÃO COM O BANCO
+    $pdo = new PDO(
+        "mysql:host=$host;dbname=$banco;charset=utf8mb4",
+        $usuario,
+        $senha
+    );
+
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+    $metodo = $_SERVER["REQUEST_METHOD"];
+
+    // RECEBER DADOS JSON
+    $dados = json_decode(
+        file_get_contents("php://input"),
+        true
+    ) ?? [];
+
+    // =====================================
+    // 1. LISTAR RESERVAS
+    // =====================================
+
+    if ($metodo == "GET") {
+
+        $sql = "SELECT
+                    a.id,
+                    a.data_inicio,
+                    a.data_fim,
+                    a.status,
+                    c.id AS id_cama,
+                    c.id_quarto,
+                    cl.id AS id_cliente,
+                    cl.nome AS cliente
+                FROM agendamento a
+                INNER JOIN cama c ON a.id_cama = c.id
+                INNER JOIN cliente cl ON a.id_cliente = cl.id
+                ORDER BY a.data_inicio";
+
+        $stmt = $pdo->query($sql);
+
+        echo json_encode([
+            "sucesso" => true,
+            "reservas" => $stmt->fetchAll(PDO::FETCH_ASSOC)
+        ]);
+
+    }
+
+    // =====================================
+    // 2. CADASTRAR RESERVA
+    // =====================================
+
+    elseif ($metodo == "POST") {
+
+        $cama = $dados["id_cama"] ?? null;
+        $cliente = $dados["id_cliente"] ?? null;
+        $inicio = $dados["data_inicio"] ?? null;
+        $fim = $dados["data_fim"] ?? null;
+
+        if (!$cama || !$cliente || !$inicio || !$fim ||
+            !preg_match('/^\d{4}-\d{2}-\d{2}$/', $inicio) ||
+            !preg_match('/^\d{4}-\d{2}-\d{2}$/', $fim) ||
+            $inicio >= $fim) {
+
+            http_response_code(400);
+
+            echo json_encode([
+                "sucesso" => false,
+                "mensagem" => "Dados inválidos."
+            ]);
+
+            exit;
+        }
+
+        $pdo->beginTransaction();
+
+        // VERIFICAR SE A CAMA EXISTE E ESTÁ DISPONÍVEL
+        $sql = "SELECT id FROM cama
+                WHERE id = :cama
+                AND status = 'disponivel'
+                FOR UPDATE";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([":cama" => $cama]);
+
+        if (!$stmt->fetch()) {
+
+            $pdo->rollBack();
+
+            echo json_encode([
+                "sucesso" => false,
+                "mensagem" => "Cama não encontrada ou indisponível."
+            ]);
+
+            exit;
+        }
+
+        // VERIFICAR CONFLITO DE DATAS
+        $sql = "SELECT COUNT(*)
+                FROM agendamento
+                WHERE id_cama = :cama
+                AND status = 'ativa'
+                AND data_inicio < :fim
+                AND data_fim > :inicio";
+
+        $stmt = $pdo->prepare($sql);
+
+        $stmt->execute([
+            ":cama" => $cama,
+            ":inicio" => $inicio,
+            ":fim" => $fim
+        ]);
+
+        if ($stmt->fetchColumn() > 0) {
+
+            $pdo->rollBack();
+
+            echo json_encode([
+                "sucesso" => false,
+                "mensagem" => "Cama já reservada nesse período."
+            ]);
+
+            exit;
+        }
+
+        // INSERIR RESERVA
+        $sql = "INSERT INTO agendamento
+                (data_inicio, data_fim, id_cama, id_cliente, status)
+                VALUES (:inicio, :fim, :cama, :cliente, 'ativa')";
+
+        $stmt = $pdo->prepare($sql);
+
+        $stmt->execute([
+            ":inicio" => $inicio,
+            ":fim" => $fim,
+            ":cama" => $cama,
+            ":cliente" => $cliente
+        ]);
+
+        $pdo->commit();
+
+        echo json_encode([
+            "sucesso" => true,
+            "mensagem" => "Reserva cadastrada com sucesso!",
+            "id" => $pdo->lastInsertId()
+        ]);
+
+    }
+
+    // =====================================
+    // 3. EDITAR RESERVA
+    // =====================================
+
+    elseif ($metodo == "PUT") {
+
+        $id = $dados["id"] ?? null;
+        $cama = $dados["id_cama"] ?? null;
+        $inicio = $dados["data_inicio"] ?? null;
+        $fim = $dados["data_fim"] ?? null;
+
+        if (!$id || !$cama || !$inicio || !$fim ||
+            !preg_match('/^\d{4}-\d{2}-\d{2}$/', $inicio) ||
+            !preg_match('/^\d{4}-\d{2}-\d{2}$/', $fim) ||
+            $inicio >= $fim) {
+
+            http_response_code(400);
+
+            echo json_encode([
+                "sucesso" => false,
+                "mensagem" => "Dados inválidos."
+            ]);
+
+            exit;
+        }
+
+        $pdo->beginTransaction();
+
+        // VERIFICAR RESERVA
+        $sql = "SELECT id FROM agendamento
+                WHERE id = :id AND status = 'ativa'
+                FOR UPDATE";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([":id" => $id]);
+
+        if (!$stmt->fetch()) {
+
+            $pdo->rollBack();
+
+            echo json_encode([
+                "sucesso" => false,
+                "mensagem" => "Reserva não encontrada."
+            ]);
+
+            exit;
+        }
+
+        // VERIFICAR CAMA
+        $sql = "SELECT id FROM cama
+                WHERE id = :cama
+                AND status = 'disponivel'
+                FOR UPDATE";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([":cama" => $cama]);
+
+        if (!$stmt->fetch()) {
+
+            $pdo->rollBack();
+
+            echo json_encode([
+                "sucesso" => false,
+                "mensagem" => "Cama indisponível."
+            ]);
+
+            exit;
+        }
+
+        // VERIFICAR CONFLITO EXCLUINDO A PRÓPRIA RESERVA
+        $sql = "SELECT COUNT(*)
+                FROM agendamento
+                WHERE id_cama = :cama
+                AND status = 'ativa'
+                AND id != :id
+                AND data_inicio < :fim
+                AND data_fim > :inicio";
+
+        $stmt = $pdo->prepare($sql);
+
+        $stmt->execute([
+            ":cama" => $cama,
+            ":id" => $id,
+            ":inicio" => $inicio,
+            ":fim" => $fim
+        ]);
+
+        if ($stmt->fetchColumn() > 0) {
+
+            $pdo->rollBack();
+
+            echo json_encode([
+                "sucesso" => false,
+                "mensagem" => "Cama já reservada nesse período."
+            ]);
+
+            exit;
+        }
+
+        // ATUALIZAR RESERVA
+        $sql = "UPDATE agendamento
+                SET data_inicio = :inicio,
+                    data_fim = :fim,
+                    id_cama = :cama
+                WHERE id = :id";
+
+        $stmt = $pdo->prepare($sql);
+
+        $stmt->execute([
+            ":inicio" => $inicio,
+            ":fim" => $fim,
+            ":cama" => $cama,
+            ":id" => $id
+        ]);
+
+        $pdo->commit();
+
+        echo json_encode([
+            "sucesso" => true,
+            "mensagem" => "Reserva atualizada com sucesso!"
+        ]);
+
+    }
+
+    // =====================================
+    // 4. CANCELAR RESERVA
+    // =====================================
+
+    elseif ($metodo == "DELETE") {
+
+        $id = $_GET["id"] ?? null;
+
+        if (!$id) {
+
+            http_response_code(400);
+
+            echo json_encode([
+                "sucesso" => false,
+                "mensagem" => "Informe o ID da reserva."
+            ]);
+
+            exit;
+        }
+
+        $sql = "UPDATE agendamento
+                SET status = 'cancelada'
+                WHERE id = :id
+                AND status = 'ativa'";
+
+        $stmt = $pdo->prepare($sql);
+
+        $stmt->execute([
+            ":id" => $id
+        ]);
+
+        echo json_encode([
+            "sucesso" => $stmt->rowCount() > 0,
+            "mensagem" => $stmt->rowCount() > 0
+                ? "Reserva cancelada com sucesso!"
+                : "Reserva não encontrada ou já cancelada."
+        ]);
+
+    }
+
+    // =====================================
+    // MÉTODO NÃO PERMITIDO
+    // =====================================
+
+    else {
+
+        http_response_code(405);
+
+        echo json_encode([
+            "sucesso" => false,
+            "mensagem" => "Método não permitido."
+        ]);
+    }
+
+} catch (Exception $e) {
+
+    if (isset($pdo) && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+
+    http_response_code(500);
+
+    echo json_encode([
+        "sucesso" => false,
+        "mensagem" => "Erro ao processar a solicitação."
+    ]);
+}
+
+?>
