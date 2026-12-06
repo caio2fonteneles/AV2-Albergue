@@ -1,0 +1,71 @@
+
+CREATE DATABASE albergue;
+USE albergue;
+
+-- Tabela de usuários
+CREATE TABLE usuarios (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(100) NOT NULL,
+    email VARCHAR(100) NOT NULL UNIQUE,
+    senha VARCHAR(255) NOT NULL
+);
+
+-- Tabela de quartos
+CREATE TABLE quartos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(50) NOT NULL,
+    capacidade INT NOT NULL,
+    banheiro BOOLEAN NOT NULL
+);
+
+-- Tabela de camas
+CREATE TABLE camas (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    id_quarto INT NOT NULL,
+    descricao VARCHAR(100),
+    caracteristicas TEXT,
+    status VARCHAR(20) DEFAULT 'disponivel',
+
+    FOREIGN KEY (id_quarto) REFERENCES quartos(id)
+);
+
+-- Tabela de reservas
+CREATE TABLE reservas (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    data_inicio DATE NOT NULL,
+    data_fim DATE NOT NULL,
+    id_cama INT NOT NULL,
+    id_cliente INT NOT NULL,
+    status VARCHAR(20) DEFAULT 'ativa',
+
+    FOREIGN KEY (id_cama) REFERENCES camas(id),
+    FOREIGN KEY (id_cliente) REFERENCES usuarios(id)
+);
+
+-- Tabela de pagamentos
+CREATE TABLE pagamentos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    id_reserva INT NOT NULL,
+    valor DECIMAL(10,2),
+    status VARCHAR(30) DEFAULT 'pendente',
+
+    FOREIGN KEY (id_reserva) REFERENCES reservas(id)
+);
+
+-- Quartos de exemplo
+INSERT INTO quartos (nome, capacidade, banheiro)
+VALUES
+('Quarto 01', 4, TRUE),
+('Quarto 02', 8, FALSE),
+('Quarto 03', 12, TRUE);
+
+-- Camas de exemplo
+INSERT INTO camas (id_quarto, descricao, caracteristicas)
+VALUES
+(1, 'Cama 01', 'Beliche inferior, perto da janela, sol da manhã'),
+(1, 'Cama 02', 'Beliche superior, perto da porta'),
+(1, 'Cama 03', 'Beliche inferior, sem incidência de sol'),
+(1, 'Cama 04', 'Beliche superior, perto da janela'),
+(2, 'Cama 01', 'Beliche inferior, perto da porta'),
+(2, 'Cama 02', 'Beliche superior, sol da manhã'),
+(3, 'Cama 01', 'Beliche inferior, perto da janela');
