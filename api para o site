@@ -1,0 +1,482 @@
+
+<?php
+
+session_start();
+
+header("Content-Type: application/json; charset=UTF-8");
+
+require_once "conexao.php";
+
+// Recebe os dados enviados pelo JavaScript
+$dados = json_decode(file_get_contents("php://input"), true);
+
+// Se não receber dados, cria um array vazio
+if (!is_array($dados)) {
+    $dados = [];
+}
+
+// Função para responder em JSON
+function resposta($sucesso, $mensagem, $dados = []) {
+    echo json_encode([
+        "sucesso" => $sucesso,
+        "mensagem" => $mensagem,
+        "dados" => $dados
+    ]);
+    exit;
+}
+
+// Verifica se o usuário está logado
+function verificarLogin() {
+    if (!isset($_SESSION["usuario_id"])) {
+        resposta(false, "Faça login primeiro.");
+    }
+}
+
+// Ação solicitada pelo JavaScript
+$acao = $dados["acao"] ?? "";
+
+
+try {
+
+    // =====================================
+    // CADASTRAR USUÁRIO
+    // =====================================
+
+    if ($acao == "cadastrar") {
+
+        $nome = trim($dados["nome"] ?? "");
+        $email = trim($dados["email"] ?? "");
+        $senha = $dados["senha"] ?? "";
+
+        if ($nome == "" || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($senha) < 6) {
+            resposta(false, "Preencha os dados corretamente. A senha deve ter pelo menos 6 caracteres.");
+        }
+
+        $senhaHash = password_hash($senha, PASSWORD_DEFAULT);
+
+        $sql = "INSERT INTO usuarios (nome, email, senha)
+                VALUES (?, ?, ?)";
+
+        $consulta = $conexao->prepare($sql);
+        $consulta->execute([$nome, $email, $senhaHash]);
+
+        resposta(true, "Usuário cadastrado com sucesso!");
+
+    }
+
+
+    // =====================================
+    // LOGIN
+    // =====================================
+
+    else if ($acao == "login") {
+
+        $email = trim($dados["email"] ?? "");
+        $senha = $dados["senha"] ?? "";
+
+        $sql = "SELECT * FROM usuarios WHERE email = ?";
+
+        $consulta = $conexao->prepare($sql);
+        $consulta->execute([$email]);
+
+        $usuario = $consulta->fetch(PDO::FETCH_ASSOC);
+
+        if ($usuario && password_verify($senha, $usuario["senha"])) {
+
+            session_regenerate_id(true);
+
+            $_SESSION["usuario_id"] = $usuario["id"];
+            $_SESSION["usuario_nome"] = $usuario["nome"];
+
+            resposta(true, "Login realizado com sucesso!", [
+                "nome" => $usuario["nome"]
+            ]);
+
+        } else {
+
+            resposta(false, "E-mail ou senha incorretos.");
+
+        }
+
+    }
+
+
+    // =====================================
+    // VERIFICAR LOGIN
+    // =====================================
+
+    else if ($acao == "verificar_login") {
+
+        verificarLogin();
+
+        resposta(true, "Usuário está logado.", [
+            "nome" => $_SESSION["usuario_nome"]
+        ]);
+
+    }
+
+
+    // =====================================
+    // SAIR DO SISTEMA
+    // =====================================
+
+    else if ($acao == "logout") {
+
+        session_unset();
+        session_destroy();
+
+        resposta(true, "Você saiu do sistema.");
+
+    }
+
+
+    // =====================================
+    // LISTAR CAMAS DISPONÍVEIS
+    // =====================================
+
+    else if ($acao == "listar_camas") {
+
+        $inicio = $dados["data_inicio"] ?? "";
+        $dias = (int) ($dados["dias"] ?? 0);
+        $banheiro = $dados["banheiro"] ?? "todos";
+
+        if (!$inicio || $dias < 1 || $dias > 365) {
+            resposta(false, "Informe uma data e uma quantidade válida de dias.");
+        }
+
+        $dataInicio = DateTime::createFromFormat('!Y-m-d', $inicio);
+
+        if (!$dataInicio || $dataInicio->format('Y-m-d') !== $inicio) {
+            resposta(false, "Data inválida.");
+        }
+
+        $dataAtual = new DateTime('today');
+
+        if ($dataInicio < $dataAtual) {
+            resposta(false, "A data não pode ser anterior a hoje.");
+        }
+
+        $dataFim = clone $dataInicio;
+        $dataFim->modify("+$dias days");
+
+        $fim = $dataFim->format("Y-m-d");
+
+        $sql = "SELECT
+                    camas.id,
+                    camas.descricao,
+                    camas.caracteristicas,
+                    quartos.nome AS quarto,
+                    quartos.capacidade,
+                    quartos.banheiro
+                FROM camas
+                INNER JOIN quartos
+                ON camas.id_quarto = quartos.id
+                WHERE camas.status = 'disponivel'
+                AND camas.id NOT IN (
+                    SELECT id_cama
+                    FROM reservas
+                    WHERE status = 'ativa'
+                    AND data_inicio < ?
+                    AND data_fim > ?
+                )";
+
+        $parametros = [$fim, $inicio];
+
+        // Filtra quartos com ou sem banheiro
+        if ($banheiro == "sim") {
+            $sql .= " AND quartos.banheiro = 1";
+        } else if ($banheiro == "nao") {
+            $sql .= " AND quartos.banheiro = 0";
+        }
+
+        $consulta = $conexao->prepare($sql);
+        $consulta->execute($parametros);
+
+        $camas = $consulta->fetchAll(PDO::FETCH_ASSOC);
+
+        resposta(true, "Camas disponíveis encontradas.", [
+            "camas" => $camas,
+            "data_inicio" => $inicio,
+            "data_fim" => $fim
+        ]);
+
+    }
+
+
+    // =====================================
+    // CRIAR RESERVA
+    // =====================================
+
+    else if ($acao == "reservar") {
+
+        verificarLogin();
+
+        $idCama = (int) ($dados["id_cama"] ?? 0);
+        $inicio = $dados["data_inicio"] ?? "";
+        $dias = (int) ($dados["dias"] ?? 0);
+
+        if ($idCama < 1 || $dias < 1 || $dias > 365) {
+            resposta(false, "Dados da reserva inválidos.");
+        }
+
+        $dataInicio = DateTime::createFromFormat('!Y-m-d', $inicio);
+
+        if (!$dataInicio || $dataInicio->format('Y-m-d') !== $inicio) {
+            resposta(false, "Data inválida.");
+        }
+
+        if ($dataInicio < new DateTime('today')) {
+            resposta(false, "Não é possível reservar uma data passada.");
+        }
+
+        $dataFim = clone $dataInicio;
+        $dataFim->modify("+$dias days");
+
+        $fim = $dataFim->format("Y-m-d");
+
+        // Verifica se a cama existe
+        $consulta = $conexao->prepare(
+            "SELECT id FROM camas
+             WHERE id = ? AND status = 'disponivel'"
+        );
+
+        $consulta->execute([$idCama]);
+
+        if (!$consulta->fetch()) {
+            resposta(false, "Cama não encontrada ou indisponível.");
+        }
+
+        // Verifica conflito de datas
+        $sql = "SELECT id FROM reservas
+                WHERE id_cama = ?
+                AND status = 'ativa'
+                AND data_inicio < ?
+                AND data_fim > ?";
+
+        $consulta = $conexao->prepare($sql);
+        $consulta->execute([$idCama, $fim, $inicio]);
+
+        if ($consulta->fetch()) {
+            resposta(false, "Essa cama já está reservada nesse período.");
+        }
+
+        // Registra a reserva
+        $sql = "INSERT INTO reservas
+                (data_inicio, data_fim, id_cama, id_cliente)
+                VALUES (?, ?, ?, ?)";
+
+        $consulta = $conexao->prepare($sql);
+
+        $consulta->execute([
+            $inicio,
+            $fim,
+            $idCama,
+            $_SESSION["usuario_id"]
+        ]);
+
+        $idReserva = $conexao->lastInsertId();
+
+        // Registra o pagamento como pendente
+        $sql = "INSERT INTO pagamentos
+                (id_reserva, valor, status)
+                VALUES (?, 0.00, 'pendente')";
+
+        $consulta = $conexao->prepare($sql);
+        $consulta->execute([$idReserva]);
+
+        resposta(true, "Reserva realizada com sucesso! Pagamento pendente.", [
+            "id_reserva" => $idReserva,
+            "data_inicio" => $inicio,
+            "data_fim" => $fim
+        ]);
+
+    }
+
+
+    // =====================================
+    // LISTAR RESERVAS DO CLIENTE
+    // =====================================
+
+    else if ($acao == "minhas_reservas") {
+
+        verificarLogin();
+
+        $sql = "SELECT
+                    reservas.id,
+                    reservas.data_inicio,
+                    reservas.data_fim,
+                    reservas.status,
+                    camas.descricao AS cama,
+                    quartos.nome AS quarto,
+                    quartos.banheiro,
+                    pagamentos.status AS pagamento
+                FROM reservas
+
+                INNER JOIN camas
+                ON reservas.id_cama = camas.id
+
+                INNER JOIN quartos
+                ON camas.id_quarto = quartos.id
+
+                LEFT JOIN pagamentos
+                ON reservas.id = pagamentos.id_reserva
+
+                WHERE reservas.id_cliente = ?
+
+                ORDER BY reservas.data_inicio DESC";
+
+        $consulta = $conexao->prepare($sql);
+        $consulta->execute([$_SESSION["usuario_id"]]);
+
+        $reservas = $consulta->fetchAll(PDO::FETCH_ASSOC);
+
+        resposta(true, "Reservas encontradas.", $reservas);
+
+    }
+
+
+    // =====================================
+    // ATUALIZAR UMA RESERVA
+    // =====================================
+
+    else if ($acao == "atualizar_reserva") {
+
+        verificarLogin();
+
+        $id = (int) ($dados["id"] ?? 0);
+        $inicio = $dados["data_inicio"] ?? "";
+        $dias = (int) ($dados["dias"] ?? 0);
+
+        $dataInicio = DateTime::createFromFormat('!Y-m-d', $inicio);
+
+        if ($id < 1 || $dias < 1 || $dias > 365 ||
+            !$dataInicio || $dataInicio->format('Y-m-d') !== $inicio ||
+            $dataInicio < new DateTime('today')) {
+            resposta(false, "Dados da alteração inválidos.");
+        }
+
+        $sql = "SELECT * FROM reservas
+                WHERE id = ? AND id_cliente = ? AND status = 'ativa'";
+
+        $consulta = $conexao->prepare($sql);
+        $consulta->execute([$id, $_SESSION["usuario_id"]]);
+
+        $reserva = $consulta->fetch(PDO::FETCH_ASSOC);
+
+        if (!$reserva) {
+            resposta(false, "Reserva não encontrada.");
+        }
+
+        $dataFim = clone $dataInicio;
+        $dataFim->modify("+$dias days");
+
+        $fim = $dataFim->format("Y-m-d");
+
+        $sql = "SELECT id FROM reservas
+                WHERE id_cama = ?
+                AND id != ?
+                AND status = 'ativa'
+                AND data_inicio < ?
+                AND data_fim > ?";
+
+        $consulta = $conexao->prepare($sql);
+        $consulta->execute([
+            $reserva["id_cama"],
+            $id,
+            $fim,
+            $inicio
+        ]);
+
+        if ($consulta->fetch()) {
+            resposta(false, "A cama não está disponível nesse período.");
+        }
+
+        $sql = "UPDATE reservas
+                SET data_inicio = ?, data_fim = ?
+                WHERE id = ? AND id_cliente = ?";
+
+        $consulta = $conexao->prepare($sql);
+        $consulta->execute([
+            $inicio,
+            $fim,
+            $id,
+            $_SESSION["usuario_id"]
+        ]);
+
+        resposta(true, "Reserva atualizada com sucesso!");
+
+    }
+
+
+    // =====================================
+    // CANCELAR RESERVA
+    // =====================================
+
+    else if ($acao == "cancelar") {
+
+        verificarLogin();
+
+        $id = (int) ($dados["id"] ?? 0);
+
+        $sql = "SELECT * FROM reservas
+                WHERE id = ? AND id_cliente = ? AND status = 'ativa'";
+
+        $consulta = $conexao->prepare($sql);
+
+        $consulta->execute([
+            $id,
+            $_SESSION["usuario_id"]
+        ]);
+
+        $reserva = $consulta->fetch(PDO::FETCH_ASSOC);
+
+        if (!$reserva) {
+            resposta(false, "Reserva não encontrada.");
+        }
+
+        // As diárias começam ao meio-dia.
+        // O cancelamento termina exatamente 3 dias antes.
+        $inicio = new DateTime(
+            $reserva["data_inicio"] . " 12:00:00"
+        );
+
+        $limite = clone $inicio;
+        $limite->modify("-3 days");
+
+        if (new DateTime() > $limite) {
+            resposta(false, "O prazo para cancelar essa reserva terminou.");
+        }
+
+        $sql = "UPDATE reservas
+                SET status = 'cancelada'
+                WHERE id = ? AND id_cliente = ?";
+
+        $consulta = $conexao->prepare($sql);
+
+        $consulta->execute([
+            $id,
+            $_SESSION["usuario_id"]
+        ]);
+
+        resposta(true, "Reserva cancelada com sucesso!");
+
+    }
+
+
+    // =====================================
+    // AÇÃO NÃO ENCONTRADA
+    // =====================================
+
+    else {
+
+        resposta(false, "Ação não reconhecida.");
+
+    }
+
+} catch (PDOException $erro) {
+
+    http_response_code(500);
+
+    resposta(false, "Erro ao processar a operação no banco de dados.");
+
+}
