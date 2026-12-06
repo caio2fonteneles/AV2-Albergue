@@ -1,0 +1,55 @@
+
+<?php
+$con = new PDO("mysql:host=localhost;dbname=albergue;charset=utf8", "root", "");
+
+$camas = [];
+
+if (isset($_GET["inicio"], $_GET["fim"])) {
+    $sql = $con->prepare("
+        SELECT camas.*, quartos.numero, quartos.banheiro
+        FROM camas
+        JOIN quartos ON camas.id_quarto = quartos.id
+        WHERE camas.id NOT IN (
+            SELECT id_cama FROM reservas
+            WHERE status = 'ativa'
+            AND data_inicio < ?
+            AND data_fim > ?
+        )
+        AND quartos.banheiro = ?
+    ");
+
+    $sql->execute([$_GET["fim"], $_GET["inicio"], $_GET["banheiro"]]);
+    $camas = $sql->fetchAll(PDO::FETCH_ASSOC);
+}
+?>
+
+<h2>Pesquisar Camas</h2>
+
+<form method="GET">
+    Data de entrada:
+    <input type="date" name="inicio" required>
+
+    Data de saída:
+    <input type="date" name="fim" required>
+
+    Banheiro:
+    <select name="banheiro">
+        <option>Sim</option>
+        <option>Não</option>
+    </select>
+
+    <button>Pesquisar</button>
+</form>
+
+<h3>Resultados</h3>
+
+<?php foreach ($camas as $c): ?>
+<p>
+    Cama <?= $c["id"] ?> -
+    Quarto <?= htmlspecialchars($c["numero"]) ?> -
+    <?= htmlspecialchars($c["posicao"]) ?> -
+    <?= htmlspecialchars($c["localizacao"]) ?> -
+    <?= htmlspecialchars($c["sol"]) ?> -
+    Banheiro: <?= htmlspecialchars($c["banheiro"]) ?>
+</p>
+<?php endforeach; ?>
