@@ -1,0 +1,71 @@
+
+<?php
+$con = new PDO("mysql:host=localhost;dbname=albergue;charset=utf8", "root", "");
+
+if ($_SERVER["REQUEST_METHOD"] == "POST") {
+    $acao = $_POST["acao"];
+
+    if ($acao == "cadastrar") {
+        $sql = $con->prepare("INSERT INTO camas (id_quarto, posicao, localizacao, sol) VALUES (?, ?, ?, ?)");
+        $sql->execute([$_POST["quarto"], $_POST["posicao"], $_POST["localizacao"], $_POST["sol"]]);
+    }
+
+    if ($acao == "excluir") {
+        $sql = $con->prepare("DELETE FROM camas WHERE id=?");
+        $sql->execute([$_POST["id"]]);
+    }
+}
+
+$camas = $con->query("SELECT camas.*, quartos.numero FROM camas JOIN quartos ON camas.id_quarto=quartos.id")->fetchAll(PDO::FETCH_ASSOC);
+$quartos = $con->query("SELECT * FROM quartos")->fetchAll(PDO::FETCH_ASSOC);
+?>
+
+<h2>Gerenciar Camas</h2>
+
+<form method="POST">
+    <input type="hidden" name="acao" value="cadastrar">
+
+    Quarto:
+    <select name="quarto">
+        <?php foreach ($quartos as $q): ?>
+        <option value="<?= $q["id"] ?>">Quarto <?= $q["numero"] ?></option>
+        <?php endforeach; ?>
+    </select>
+
+    Posição:
+    <select name="posicao">
+        <option>Superior</option>
+        <option>Inferior</option>
+    </select>
+
+    Localização:
+    <select name="localizacao">
+        <option>Perto da janela</option>
+        <option>Perto da porta</option>
+        <option>Centro do quarto</option>
+    </select>
+
+    Sol:
+    <select name="sol">
+        <option>Sol da manhã</option>
+        <option>Sem sol</option>
+    </select>
+
+    <button>Cadastrar cama</button>
+</form>
+
+<?php foreach ($camas as $c): ?>
+<p>
+    Cama <?= $c["id"] ?> -
+    Quarto <?= htmlspecialchars($c["numero"]) ?> -
+    <?= htmlspecialchars($c["posicao"]) ?> -
+    <?= htmlspecialchars($c["localizacao"]) ?> -
+    <?= htmlspecialchars($c["sol"]) ?>
+
+    <form method="POST">
+        <input type="hidden" name="acao" value="excluir">
+        <input type="hidden" name="id" value="<?= $c["id"] ?>">
+        <button>Excluir</button>
+    </form>
+</p>
+<?php endforeach; ?>
