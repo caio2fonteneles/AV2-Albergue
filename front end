@@ -1,0 +1,599 @@
+
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Solar do Paraíso - Albergue</title>
+
+    <style>
+        body {
+            font-family: Garamond, sans-serif;
+            background: #f2f2f2;
+            margin: 0;
+            padding: 20px;
+        }
+
+        h1, h2 {
+            color: #333;
+        }
+
+        .container {
+            background: white;
+            padding: 20px;
+            margin: 20px auto;
+            max-width: 700px;
+            border-radius: 8px;
+        }
+
+        input, select, button {
+            padding: 10px;
+            margin: 5px 0;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        button {
+            background: #287a50;
+            color: white;
+            border: none;
+            cursor: pointer;
+            border-radius: 5px;
+        }
+
+        button:hover {
+            background: #1c5c3a;
+        }
+
+        .card {
+            border: 1px solid #ccc;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+
+        .cancelar {
+            background: #c0392b;
+        }
+
+        .editar {
+            background: #2871a5;
+        }
+
+        #mensagem {
+            text-align: center;
+            font-weight: bold;
+        }
+
+        #areaUsuario {
+            display: none;
+        }
+    </style>
+
+</head>
+
+<body>
+
+    <h1 style="text-align:center;">
+        Solar do Paraíso
+    </h1>
+
+    <p style="text-align:center;">
+        Reserve sua vaga em nosso albergue!
+    </p>
+
+
+    <!-- CADASTRO -->
+
+    <div class="container">
+
+        <h2>Cadastrar usuário</h2>
+
+        <input type="text" id="nomeCadastro"
+               placeholder="Seu nome">
+
+        <input type="email" id="emailCadastro"
+               placeholder="Seu e-mail">
+
+        <input type="password" id="senhaCadastro"
+               placeholder="Sua senha (mínimo 6 caracteres)">
+
+        <button onclick="cadastrar()">
+            Cadastrar
+        </button>
+
+    </div>
+
+
+    <!-- LOGIN -->
+
+    <div class="container">
+
+        <h2>Login</h2>
+
+        <input type="email" id="emailLogin"
+               placeholder="E-mail">
+
+        <input type="password" id="senhaLogin"
+               placeholder="Senha">
+
+        <button onclick="login()">
+            Entrar
+        </button>
+
+        <button onclick="sair()" id="botaoSair"
+                style="display:none; background:#555;">
+            Sair
+        </button>
+
+        <p id="mensagem"></p>
+
+    </div>
+
+
+    <!-- ÁREA DO USUÁRIO -->
+
+    <div id="areaUsuario">
+
+        <!-- PESQUISA DE CAMAS -->
+
+        <div class="container">
+
+            <h2>Consultar camas disponíveis</h2>
+
+            <label>Data de entrada:</label>
+
+            <input type="date" id="dataInicio">
+
+            <label>Quantidade de dias:</label>
+
+            <input type="number" id="dias"
+                   min="1" value="1">
+
+            <label>Banheiro:</label>
+
+            <select id="banheiro">
+                <option value="todos">Todos</option>
+                <option value="sim">Com banheiro</option>
+                <option value="nao">Sem banheiro</option>
+            </select>
+
+            <button onclick="listarCamas()">
+                Pesquisar camas
+            </button>
+
+            <div id="resultadoCamas"></div>
+
+        </div>
+
+
+        <!-- MINHAS RESERVAS -->
+
+        <div class="container">
+
+            <h2>Minhas reservas</h2>
+
+            <button onclick="listarReservas()">
+                Atualizar reservas
+            </button>
+
+            <div id="resultadoReservas"></div>
+
+        </div>
+
+    </div>
+
+
+<script>
+
+// FUNÇÃO PARA ENVIAR DADOS AO PHP
+
+async function requisicao(dados) {
+
+    try {
+
+        const resposta = await fetch("api.php", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify(dados)
+
+        });
+
+        const resultado = await resposta.json();
+
+        return resultado;
+
+    } catch (erro) {
+
+        alert("Não foi possível conectar ao servidor.");
+
+        return null;
+
+    }
+
+}
+
+
+// CADASTRAR USUÁRIO
+
+async function cadastrar() {
+
+    const resultado = await requisicao({
+
+        acao: "cadastrar",
+
+        nome: document.getElementById("nomeCadastro").value,
+
+        email: document.getElementById("emailCadastro").value,
+
+        senha: document.getElementById("senhaCadastro").value
+
+    });
+
+    if (resultado) {
+
+        alert(resultado.mensagem);
+
+    }
+
+}
+
+
+// LOGIN
+
+async function login() {
+
+    const resultado = await requisicao({
+
+        acao: "login",
+
+        email: document.getElementById("emailLogin").value,
+
+        senha: document.getElementById("senhaLogin").value
+
+    });
+
+    if (resultado && resultado.sucesso) {
+
+        document.getElementById("areaUsuario").style.display = "block";
+
+        document.getElementById("botaoSair").style.display = "block";
+
+        document.getElementById("mensagem").innerText =
+            "Bem-vindo, " + resultado.dados.nome;
+
+        listarReservas();
+
+    } else if (resultado) {
+
+        alert(resultado.mensagem);
+
+    }
+
+}
+
+
+// VERIFICAR SE JÁ ESTÁ LOGADO
+
+async function verificarLogin() {
+
+    const resultado = await requisicao({
+        acao: "verificar_login"
+    });
+
+    if (resultado && resultado.sucesso) {
+
+        document.getElementById("areaUsuario").style.display = "block";
+
+        document.getElementById("botaoSair").style.display = "block";
+
+        document.getElementById("mensagem").innerText =
+            "Bem-vindo, " + resultado.dados.nome;
+
+        listarReservas();
+
+    }
+
+}
+
+
+// SAIR
+
+async function sair() {
+
+    const resultado = await requisicao({
+        acao: "logout"
+    });
+
+    if (resultado && resultado.sucesso) {
+
+        document.getElementById("areaUsuario").style.display = "none";
+
+        document.getElementById("botaoSair").style.display = "none";
+
+        document.getElementById("mensagem").innerText = "";
+
+        document.getElementById("resultadoCamas").innerHTML = "";
+
+        document.getElementById("resultadoReservas").innerHTML = "";
+
+        alert("Você saiu do sistema.");
+
+    }
+
+}
+
+
+// LISTAR CAMAS DISPONÍVEIS
+
+async function listarCamas() {
+
+    const resultado = await requisicao({
+
+        acao: "listar_camas",
+
+        data_inicio: document.getElementById("dataInicio").value,
+
+        dias: document.getElementById("dias").value,
+
+        banheiro: document.getElementById("banheiro").value
+
+    });
+
+    const area = document.getElementById("resultadoCamas");
+
+    area.innerHTML = "";
+
+    if (!resultado) return;
+
+    if (!resultado.sucesso) {
+
+        area.innerText = resultado.mensagem;
+
+        return;
+
+    }
+
+    const camas = resultado.dados.camas;
+
+    if (camas.length == 0) {
+
+        area.innerText = "Nenhuma cama disponível nesse período.";
+
+        return;
+
+    }
+
+    camas.forEach(cama => {
+
+        const card = document.createElement("div");
+
+        card.className = "card";
+
+        card.innerHTML = `
+            <h3>${cama.descricao}</h3>
+            <p>Quarto: ${cama.quarto}</p>
+            <p>Capacidade: ${cama.capacidade} vagas</p>
+            <p>Banheiro: ${Number(cama.banheiro) ? "Sim" : "Não"}</p>
+            <p>Características: ${cama.caracteristicas || "Não informadas"}</p>
+        `;
+
+        const botao = document.createElement("button");
+
+        botao.innerText = "Reservar esta cama";
+
+        botao.onclick = function() {
+            reservar(cama.id);
+        };
+
+        card.appendChild(botao);
+
+        area.appendChild(card);
+
+    });
+
+}
+
+
+// RESERVAR CAMA
+
+async function reservar(idCama) {
+
+    const resultado = await requisicao({
+
+        acao: "reservar",
+
+        id_cama: idCama,
+
+        data_inicio: document.getElementById("dataInicio").value,
+
+        dias: document.getElementById("dias").value
+
+    });
+
+    if (resultado) {
+
+        alert(resultado.mensagem);
+
+        if (resultado.sucesso) {
+
+            listarCamas();
+
+            listarReservas();
+
+        }
+
+    }
+
+}
+
+
+// LISTAR RESERVAS DO CLIENTE
+
+async function listarReservas() {
+
+    const resultado = await requisicao({
+
+        acao: "minhas_reservas"
+
+    });
+
+    const area = document.getElementById("resultadoReservas");
+
+    area.innerHTML = "";
+
+    if (!resultado || !resultado.sucesso) {
+
+        if (resultado) area.innerText = resultado.mensagem;
+
+        return;
+
+    }
+
+    const reservas = resultado.dados;
+
+    if (reservas.length == 0) {
+
+        area.innerText = "Você ainda não possui reservas.";
+
+        return;
+
+    }
+
+    reservas.forEach(reserva => {
+
+        const card = document.createElement("div");
+
+        card.className = "card";
+
+        card.innerHTML = `
+            <h3>Reserva #${reserva.id}</h3>
+            <p>Quarto: ${reserva.quarto}</p>
+            <p>Cama: ${reserva.cama}</p>
+            <p>Entrada: ${reserva.data_inicio} às 12h</p>
+            <p>Saída: ${reserva.data_fim} às 12h</p>
+            <p>Status: ${reserva.status}</p>
+            <p>Pagamento: ${reserva.pagamento || "Pendente"}</p>
+        `;
+
+        if (reserva.status == "ativa") {
+
+            const botaoEditar = document.createElement("button");
+
+            botaoEditar.innerText = "Alterar reserva";
+
+            botaoEditar.className = "editar";
+
+            botaoEditar.onclick = function() {
+                editarReserva(reserva.id);
+            };
+
+            card.appendChild(botaoEditar);
+
+
+            const botaoCancelar = document.createElement("button");
+
+            botaoCancelar.innerText = "Cancelar reserva";
+
+            botaoCancelar.className = "cancelar";
+
+            botaoCancelar.onclick = function() {
+                cancelarReserva(reserva.id);
+            };
+
+            card.appendChild(botaoCancelar);
+
+        }
+
+        area.appendChild(card);
+
+    });
+
+}
+
+
+// ALTERAR RESERVA
+
+async function editarReserva(id) {
+
+    const novaData = prompt("Informe a nova data de entrada (AAAA-MM-DD):");
+
+    if (!novaData) return;
+
+    const novosDias = prompt("Informe a nova quantidade de dias:");
+
+    if (!novosDias) return;
+
+    const resultado = await requisicao({
+
+        acao: "atualizar_reserva",
+
+        id: id,
+
+        data_inicio: novaData,
+
+        dias: novosDias
+
+    });
+
+    if (resultado) {
+
+        alert(resultado.mensagem);
+
+        if (resultado.sucesso) {
+            listarReservas();
+        }
+
+    }
+
+}
+
+
+// CANCELAR RESERVA
+
+async function cancelarReserva(id) {
+
+    if (!confirm("Deseja realmente cancelar esta reserva?")) {
+        return;
+    }
+
+    const resultado = await requisicao({
+
+        acao: "cancelar",
+
+        id: id
+
+    });
+
+    if (resultado) {
+
+        alert(resultado.mensagem);
+
+        if (resultado.sucesso) {
+
+            listarReservas();
+
+            listarCamas();
+
+        }
+
+    }
+
+}
+
+
+// EXECUTA AO ABRIR A PÁGINA
+
+verificarLogin();
+
+</script>
+
+</body>
+</html>
